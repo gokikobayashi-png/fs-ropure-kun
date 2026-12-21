@@ -18,7 +18,7 @@ export default async function handler(req, res) {
         voiceConfig: { prebuiltVoiceConfig: { voiceName: persona.voice || "Charon" } },
       },
       systemInstruction: personaSystemInstruction(persona, knowledge, company),
-      inputAudioTranscription: { languageCodes: ["ja-JP"] }, // 自動判定だと韓国語・英語などに誤認するため日本語に固定
+      inputAudioTranscription: {}, // languageCodes は Gemini API では非対応（指定すると接続できない）
       outputAudioTranscription: {},
     };
 
