@@ -47,11 +47,21 @@ export async function readJson(req) {
 // テキスト生成：既定モデルが混雑（503/429）・提供終了（404）・返事が遅すぎるときは順に別モデルへ逃がす。
 // 1回の呼び出しは perCallMs で打ち切り、全体は budgetMs 以内に必ず終える（サーバーの制限時間で 504 になるのを防ぐ）。
 const FALLBACK_MODELS = ["gemini-3.8-flash", "gemini-3.5-flash", "gemini-3.1-flash-lite"];
+// Gemini API 無料枠の「1日あたりの回数上限」に当たったか（429 の中でも、1分あたりの上限とは分ける）
+export function isDailyQuota(msg) {
+  const s = String(msg || "");
+  return /429|RESOURCE_EXHAUSTED|quota/i.test(s) && /PerDay|per[ _-]?day|daily/i.test(s);
+}
+// 1日の上限はアメリカ太平洋時間の0時に戻る。日本時間では冬は17時、夏（米国の夏時間）は16時
+export function dailyQuotaMessage() {
+  const pt = new Intl.DateTimeFormat("en-US", { timeZone: "America/Los_Angeles", timeZoneName: "short" }).format(new Date());
+  return `今日の無料枠を使い切りました（${/PDT/.test(pt) ? 16 : 17}時に戻ります）`;
+}
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 export async function generate(ai, params, { budgetMs = 80000, perCallMs = 35000 } = {}) {
   const t0 = Date.now();
   const models = [TEXT_MODEL, ...FALLBACK_MODELS.filter(m => m !== TEXT_MODEL)];
-  let busy = null, last = null;
+  let busy = null, last = null, daily = null;
   outer: for (let round = 0; round < 4; round++) {
     for (const model of models) {
       const left = budgetMs - (Date.now() - t0);
@@ -67,6 +77,7 @@ export async function generate(ai, params, { budgetMs = 80000, perCallMs = 35000
         last = e;
         const s = String(e.message || e);
         if (/TIMEOUT|abort/i.test(s)) { busy = e; console.error("generate timeout", model); continue; }
+        if (isDailyQuota(s)) { daily = e; continue; } // 無料枠の1日の上限。待っても今日は戻らないので、次のモデルだけ試す
         if (/503|429|UNAVAILABLE|RESOURCE_EXHAUSTED|high demand|overloaded/i.test(s)) { busy = e; continue; }
         if (/404|NOT_FOUND|no longer available|not found/i.test(s)) continue; // そのモデルが使えないだけ。次へ
         throw e;
@@ -77,6 +88,7 @@ export async function generate(ai, params, { budgetMs = 80000, perCallMs = 35000
     const wait = [2000, 5000, 8000][round];
     if (wait && budgetMs - (Date.now() - t0) > wait + 6000) await sleep(wait); else break;
   }
+  if (daily && !busy) { const e = new Error(dailyQuotaMessage()); e.detail = String(daily.message || daily).slice(0, 300); throw e; }
   if (busy) { const e = new Error("AIが混み合っています。少し待ってから、もう一度お試しください"); e.detail = String(busy.message || busy).slice(0, 300); throw e; }
   throw last;
 }

@@ -1,6 +1,6 @@
 // POST /api/token  { persona }  → 短命トークン＋ブラウザが Live API に渡す設定
 // APIキーはサーバの中だけ。ブラウザには30分だけ有効な使い捨てトークンを渡す。
-import { client, auth, readJson, personaSystemInstruction, LIVE_MODEL, loadKnowledge, knowledgeText } from "./_lib.js";
+import { client, auth, readJson, personaSystemInstruction, LIVE_MODEL, loadKnowledge, knowledgeText, isDailyQuota, dailyQuotaMessage } from "./_lib.js";
 
 export default async function handler(req, res) {
   if (req.method !== "POST") return res.status(405).end();
@@ -34,6 +34,7 @@ export default async function handler(req, res) {
     });
     res.status(200).json({ token: token.name, model: LIVE_MODEL, config: liveConfig });
   } catch (e) {
-    res.status(500).json({ error: String(e.message || e) });
+    const msg = String(e.message || e);
+    res.status(500).json({ error: isDailyQuota(msg) ? dailyQuotaMessage() : msg });
   }
 }

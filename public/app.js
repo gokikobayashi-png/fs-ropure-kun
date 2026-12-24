@@ -510,6 +510,14 @@ function startTimer() {
 }
 function lockStart(on) { $("call").disabled = on; $("chat-start").disabled = on; $("regen").disabled = on; }
 
+// 声の接続がGeminiの無料枠（1日の上限）で断られたとき、サーバーと同じ文言を出す
+function dailyMsg(m) {
+  const s = String(m || "");
+  if (/今日の無料枠/.test(s)) return s;
+  if (!(/429|RESOURCE_EXHAUSTED|quota/i.test(s) && /PerDay|per[ _-]?day|daily/i.test(s))) return "";
+  const pt = new Intl.DateTimeFormat("en-US", { timeZone: "America/Los_Angeles", timeZoneName: "short" }).format(new Date());
+  return `今日の無料枠を使い切りました（${/PDT/.test(pt) ? 16 : 17}時に戻ります）`;
+}
 async function startCall() {
   lockStart(true); setMode("voice"); resetQuiz(); status("call-status", "マイクの許可 → 接続中…");
   try {
@@ -526,7 +534,7 @@ async function startCall() {
       callbacks: {
         onopen: () => opened.res(),
         onmessage: onMessage,
-        onerror: e => { status("call-status", "接続エラー：" + (e.message || e), true); opened.rej(e); },
+        onerror: e => { status("call-status", dailyMsg(e.message || e) || ("接続エラー：" + (e.message || e)), true); opened.rej(e); },
         onclose: e => { if (timerId) endCall("接続が切れました" + (e && e.reason ? "：" + e.reason : "")); },
       },
     });
@@ -554,7 +562,7 @@ async function startCall() {
     session.sendClientContent({ turns: [{ role: "user", parts: [{ text: "（商談が始まった。営業担当が着席した。営業担当が先に話すので、あなたは黙って待つ）" }] }], turnComplete: false });
     addMsg("sys", "あなたから話しかけてください（例：本日はお時間ありがとうございます。今回どのあたりにご興味を持っていただけたんでしょうか）");
   } catch (e) {
-    status("call-status", "開始できませんでした：" + (e.message || e), true); cleanupAudio();
+    status("call-status", dailyMsg(e.message || e) || ("開始できませんでした：" + (e.message || e)), true); cleanupAudio();
     lockStart(false);
   }
 }
