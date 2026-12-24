@@ -57,6 +57,16 @@ export function dailyQuotaMessage() {
   const pt = new Intl.DateTimeFormat("en-US", { timeZone: "America/Los_Angeles", timeZoneName: "short" }).format(new Date());
   return `今日の無料枠を使い切りました（${/PDT/.test(pt) ? 16 : 17}時に戻ります）`;
 }
+// 「混み合っています」のときに、Googleが返した理由を短く添える（原因を画面で見分けられるように）
+function busyReason(err) {
+  const s = String((err && err.message) || err || "");
+  if (/^TIMEOUT$/.test(s.trim())) return "（理由：返事が時間内に来ませんでした）";
+  const q = s.match(/quotaId"?\s*[:=]\s*"?([A-Za-z0-9_-]+)/);
+  const code = s.match(/"code"\s*:\s*(\d{3})/) || s.match(/\b(429|500|503)\b/);
+  const st = s.match(/"status"\s*:\s*"([A-Z_]+)"/) || s.match(/\b(RESOURCE_EXHAUSTED|UNAVAILABLE)\b/);
+  const parts = [code && code[1], st && st[1], q && q[1]].filter(Boolean);
+  return "（理由：" + (parts.length ? parts.join(" ") : s.replace(/\s+/g, " ").slice(0, 120)) + "）";
+}
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 export async function generate(ai, params, { budgetMs = 80000, perCallMs = 35000 } = {}) {
   const t0 = Date.now();
@@ -89,7 +99,7 @@ export async function generate(ai, params, { budgetMs = 80000, perCallMs = 35000
     if (wait && budgetMs - (Date.now() - t0) > wait + 6000) await sleep(wait); else break;
   }
   if (daily && !busy) { const e = new Error(dailyQuotaMessage()); e.detail = String(daily.message || daily).slice(0, 300); throw e; }
-  if (busy) { const e = new Error("AIが混み合っています。少し待ってから、もう一度お試しください"); e.detail = String(busy.message || busy).slice(0, 300); throw e; }
+  if (busy) { const e = new Error("AIが混み合っています。少し待ってから、もう一度お試しください" + busyReason(busy)); e.detail = String(busy.message || busy).slice(0, 300); throw e; }
   throw last;
 }
 
